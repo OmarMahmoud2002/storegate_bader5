@@ -8,32 +8,24 @@ $limit_year = isset($limit_year) ? (int) $limit_year : (int) substr($month, 0, 4
 $month_limits = isset($month_limits) ? $month_limits : array();
 $month_url = $url . '?month=' . $month;
 $employee_names = array_column($employees, 'user_fillname', 'user_id');
-$month_start = $month . '-01';
-$month_end = date('Y-m-t', strtotime($month_start));
-$day_count = (int) substr($month_end, 8, 2);
-$month_names = array(1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر');
-$month_label = $month_names[(int) substr($month, 5, 2)] . ' ' . substr($month, 0, 4);
-$leaves = array_values(array_filter($leaves, function ($leave) use ($month_start, $month_end) {
-    return $leave['start_date'] <= $month_end && $leave['end_date'] >= $month_start;
+$regular_employee_count = count(array_filter($employees, function ($employee) {
+    return ($employee['employee_type'] ?? 'employee') !== 'consultant';
 }));
-$calendar = array();
-foreach ($employees as $employee) {
-    $days = array();
-    foreach ($leaves as $leave) {
-        if (!$leave['all_employees'] && !in_array((int) $employee['user_id'], $leave['employee_ids'], true)) continue;
-        $start = max($month_start, $leave['start_date']);
-        $end = min($month_end, $leave['end_date']);
-        for ($day = (int) substr($start, 8, 2); $day <= (int) substr($end, 8, 2); $day++) $days[$day][] = $leave;
-    }
-    if ($days) $calendar[] = array('employee' => $employee, 'days' => $days);
-}
+require_once dirname(__DIR__) . '/libraries/Leave_calendar.php';
+$leave_calendar = new Leave_calendar();
+$month_names = $leave_calendar->month_names();
+$all_months = !empty($all_months);
+$all_leaves = $leaves;
+$display_months = $leave_calendar->months($month, $all_months);
+$export_url = $url . '/export?month=' . $month;
 ?>
 <link rel="stylesheet" href="<?=base_url('public/css/admin-ui-pattern.css')?>">
-<link rel="stylesheet" href="<?=base_url('public/css/employees_leaves.css')?>?v=10">
+<link rel="stylesheet" href="<?=base_url('public/css/employees_leaves.css')?>?v=<?=filemtime(FCPATH . 'public/css/employees_leaves.css')?>">
 <div class="app-content admin-ui-page leaves-page" dir="rtl">
   <header class="leaves-heading">
     <div><span class="leaves-eyebrow">تنظيم الدوام</span><h1>إجازات الموظفين</h1><p>خطّط للإجازات، وستظهر تلقائيًا في جداول الموظفين.</p></div>
     <div class="leaves-heading-actions">
+      <a class="leaves-secondary" href="<?=$escape($url . '/report?year=' . substr($month, 0, 4))?>"><i class="bi bi-person-lines-fill" aria-hidden="true"></i> تقرير رصيد وإجازات الموظفين</a>
       <?php if ($can_create): ?>
         <button type="button" class="leaves-primary leaves-add-button" data-bs-toggle="modal" data-bs-target="#leave-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> إضافة إجازة</button>
       <?php endif; ?>
@@ -48,6 +40,7 @@ foreach ($employees as $employee) {
   <section class="leaves-panel leaves-month-toolbar">
     <form method="get" action="<?=$escape($url)?>" class="leaves-month-filter">
       <input type="hidden" name="month" id="leave-month-value" value="<?=$escape($month)?>">
+      <?php if ($all_months): ?><input type="hidden" name="all_months" value="1"><?php endif; ?>
       <div><label for="leave-year">السنة</label><select id="leave-year" data-latest-month="<?=$escape($latest_month)?>">
         <?php for ($year = 2024; $year <= (int) substr($latest_month, 0, 4); $year++): ?><option value="<?=$year?>" <?=$year === (int) substr($month, 0, 4) ? 'selected' : ''?>><?=$year?></option><?php endfor; ?>
       </select></div>
@@ -56,7 +49,11 @@ foreach ($employees as $employee) {
       </select></div>
       <noscript><button type="submit" class="leaves-secondary">عرض الشهر</button></noscript>
     </form>
+    <div class="leaves-toolbar-actions">
+      <a class="leaves-secondary leaves-view-toggle" href="<?=$escape($month_url . ($all_months ? '' : '&all_months=1'))?>" title="<?=$all_months ? 'عرض الشهر المحدد' : 'عرض كل الأشهر'?>" aria-label="<?=$all_months ? 'عرض الشهر المحدد' : 'عرض كل الأشهر'?>"><i class="bi bi-eye" aria-hidden="true"></i> <?=$all_months ? 'الشهر' : 'الكل'?></a>
+      <a class="leaves-secondary leaves-excel-download" href="<?=$escape($export_url . ($all_months ? '&all_months=1' : ''))?>" title="<?=$all_months ? 'تحميل Excel لكل الأشهر' : 'تحميل Excel للشهر'?>" aria-label="<?=$all_months ? 'تحميل Excel لكل الأشهر' : 'تحميل Excel للشهر'?>"><i class="bi bi-file-earmark-excel-fill" aria-hidden="true"></i><span class="leaves-excel-badge" aria-hidden="true"><i class="bi bi-arrow-down"></i></span></a>
     <button type="button" class="leaves-secondary" data-bs-toggle="modal" data-bs-target="#leave-limit-modal"><i class="bi bi-people" aria-hidden="true"></i> عدد الموظفين المسموح لهم بالإجازة</button>
+    </div>
   </section>
   <div class="modal fade leaves-page leaves-modal" id="leave-limit-modal" tabindex="-1" aria-labelledby="leave-limit-title" aria-hidden="true" dir="rtl">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content leaves-panel">
@@ -67,11 +64,11 @@ foreach ($employees as $employee) {
         <input type="hidden" name="action" value="save_limit">
         <label for="limit-year">السنة</label>
         <select id="limit-year" name="limit_year"><?php for ($year = 2024; $year <= (int) substr($latest_month, 0, 4) + 1; $year++): ?><option value="<?=$year?>" <?=$year === $limit_year ? 'selected' : ''?>><?=$year?></option><?php endfor; ?></select>
-        <p class="leaves-hint">حدد عدد الموظفين المسموح لهم بالإجازة بجوار كل شهر، ثم احفظ أعداد السنة.</p>
+        <p class="leaves-hint">حدد عدد الموظفين فقط لكل شهر، ثم احفظ أعداد السنة. الاستشاريون لهم حد منفصل: استشاري واحد في الشهر، وأي تجاوز يحتاج موافقتك قبل الحفظ.</p>
         <div class="leaves-year-limits" role="group" aria-label="عدد الموظفين المسموح لكل شهر">
           <?php foreach ($month_names as $number => $label):
             $limit_key = sprintf('%04d-%02d', $limit_year, $number);
-            $limit_value = isset($limit_values[$number]) && is_scalar($limit_values[$number]) ? $limit_values[$number] : ($month_limits[$limit_key] ?? count($employees));
+            $limit_value = isset($limit_values[$number]) && is_scalar($limit_values[$number]) ? $limit_values[$number] : ($month_limits[$limit_key] ?? $regular_employee_count);
           ?>
           <div class="leaves-month-limit-row">
             <label for="employee-limit-<?=$number?>"><?=$escape($label)?></label>
@@ -83,7 +80,7 @@ foreach ($employees as $employee) {
       <?=form_close()?>
       </div>
       <script type="application/json" id="leave-month-limits"><?=json_encode((object)$month_limits, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)?></script>
-      <span id="leave-default-limit" data-count="<?=count($employees)?>" hidden></span>
+      <span id="leave-default-limit" data-count="<?=$regular_employee_count?>" hidden></span>
     </div></div>
   </div>
   <div class="leaves-layout">
@@ -99,7 +96,11 @@ foreach ($employees as $employee) {
         <div class="leaves-capacity-warning" id="leave-capacity-warning" role="alert" tabindex="-1">
           <strong>تم تجاوز العدد المسموح بالإجازة</strong>
           <?php foreach ($capacity_warnings as $warning): ?>
-          <p>شهر <?=$escape($warning['month'])?>: سيصبح العدد <?=(int)$warning['count']?> موظف، والمسموح <?=(int)$warning['limit']?>.</p>
+          <?php if (($warning['group'] ?? 'employee') === 'consultant'): ?>
+          <p>شهر <?=$escape($warning['month'])?>: سيصبح عدد الاستشاريين الحاصلين على إجازة <?=(int)$warning['count']?>، والمسموح استشاري واحد فقط.</p>
+          <?php else: ?>
+          <p>شهر <?=$escape($warning['month'])?>: سيصبح العدد <?=(int)$warning['count']?> موظف، والمسموح <?=(int)$warning['limit']?>، دون احتساب الاستشاريين.</p>
+          <?php endif; ?>
           <?php endforeach; ?>
           <p>اضغط «استمرار وحفظ الإجازة» للموافقة، أو «إلغاء الطلب» لإلغاء الإضافة.</p>
         </div>
@@ -111,29 +112,42 @@ foreach ($employees as $employee) {
             <label><input type="radio" name="leave_type" value="occasion" <?=($values['leave_type'] ?? '') === 'occasion' ? 'checked' : ''?> required aria-controls="leave-name-field"><i class="bi bi-gift" aria-hidden="true"></i><span>إجازة مناسبات</span></label>
           </div>
         </fieldset>
-        <div id="leave-name-field" <?=empty($values['leave_type']) ? 'hidden' : ''?>>
+        <div id="leave-name-field" <?=($values['leave_type'] ?? '') !== 'occasion' ? 'hidden' : ''?>>
           <label for="leave-name">اسم الإجازة</label>
-          <input id="leave-name" name="name" required maxlength="150" value="<?=$escape($values['name'])?>" placeholder="مثال: عيد الفطر، اليوم الوطني" <?=empty($values['leave_type']) ? 'disabled' : ''?>>
+          <input id="leave-name" name="name" required maxlength="150" value="<?=$escape($values['name'])?>" placeholder="مثال: عيد الفطر، اليوم الوطني" <?=($values['leave_type'] ?? '') !== 'occasion' ? 'disabled' : ''?>>
         </div>
+        <div id="leave-color-field" <?=($values['leave_type'] ?? '') !== 'occasion' ? 'hidden' : ''?>>
         <label for="leave-color">لون مربع الإجازة</label>
-        <input type="color" id="leave-color" name="color" value="<?=$escape($values['color'] ?? '#151515')?>" required>
+        <input type="color" id="leave-color" name="color" value="<?=$escape($values['color'] ?? '#151515')?>" required <?=($values['leave_type'] ?? '') !== 'occasion' ? 'disabled' : ''?>>
+        </div>
         <div class="leaves-dates">
           <div><label for="leave-start">من يوم</label><input type="date" id="leave-start" name="start_date" required value="<?=$escape($values['start_date'])?>"></div>
           <div><label for="leave-end">إلى يوم</label><input type="date" id="leave-end" name="end_date" required value="<?=$escape($values['end_date'])?>"></div>
         </div>
         <p class="leaves-hint" id="leave-duration" aria-live="polite">تشمل الإجازة يوم البداية ويوم النهاية.</p>
-        <label class="leaves-all" for="leave-all"><input type="checkbox" id="leave-all" name="all_employees" value="1" <?=$values['all_employees'] ? 'checked' : ''?> aria-controls="leave-employees"><span><strong>كل الموظفين</strong><small>تطبيق الإجازة على جميع الموظفين</small></span><i class="bi bi-people" aria-hidden="true"></i></label>
-        <fieldset id="leave-employees" <?=$values['all_employees'] ? 'hidden disabled' : ''?>>
-          <legend>حدد الموظفين</legend>
-          <label for="leave-search" class="leaves-hint">ابحث واختر موظفًا أو أكثر</label>
-          <input type="search" id="leave-search" placeholder="ابحث باسم الموظف…" autocomplete="off">
-          <div class="leaves-selection-count" id="leave-selected" aria-live="polite"></div>
-          <div class="leaves-employee-list">
+        <div id="leave-employees" class="leaves-employee-picker" <?=($values['leave_type'] ?? '') === 'occasion' ? 'hidden' : ''?>>
+          <label for="leave-employee">اختر موظف:</label>
+          <select id="leave-employee" name="employee_ids[]" required <?=($values['leave_type'] ?? '') === 'occasion' ? 'disabled' : ''?>>
+            <option value="">اختر موظف</option>
             <?php foreach ($employees as $employee): ?>
-              <label class="leaves-employee"><input type="checkbox" name="employee_ids[]" value="<?=(int)$employee['user_id']?>" <?=in_array((int)$employee['user_id'], $values['employee_ids'], true) ? 'checked' : ''?>><span><?=$escape($employee['user_fillname'])?></span></label>
+              <option value="<?=(int)$employee['user_id']?>" <?=in_array((int)$employee['user_id'], $values['employee_ids'], true) ? 'selected' : ''?>><?=$escape($employee['user_fillname'])?></option>
             <?php endforeach; ?>
-          </div>
-          <p id="leave-no-results" class="leaves-hint" hidden>لا يوجد موظفون بهذا الاسم.</p>
+          </select>
+        </div>
+        <fieldset id="leave-occasion-employees" <?=($values['leave_type'] ?? '') !== 'occasion' ? 'hidden disabled' : ''?>>
+          <label class="leaves-all" for="leave-all"><input type="checkbox" id="leave-all" name="all_employees" value="1" <?=($values['leave_type'] ?? '') !== 'occasion' || $values['all_employees'] ? 'checked' : ''?> aria-controls="leave-occasion-list"><span><strong>كل الموظفين</strong><small>تطبيق الإجازة على جميع الموظفين</small></span><i class="bi bi-people" aria-hidden="true"></i></label>
+          <fieldset id="leave-occasion-list" <?=($values['leave_type'] ?? '') !== 'occasion' || $values['all_employees'] ? 'hidden disabled' : ''?>>
+            <legend>حدد الموظفين</legend>
+            <label for="leave-search" class="leaves-hint">ابحث واختر موظفًا أو أكثر</label>
+            <input type="search" id="leave-search" placeholder="ابحث باسم الموظف…" autocomplete="off">
+            <div class="leaves-selection-count" id="leave-selected" aria-live="polite"></div>
+            <div class="leaves-employee-list">
+              <?php foreach ($employees as $employee): ?>
+                <label class="leaves-employee"><input type="checkbox" name="employee_ids[]" value="<?=(int)$employee['user_id']?>" <?=in_array((int)$employee['user_id'], $values['employee_ids'], true) ? 'checked' : ''?>><span><?=$escape($employee['user_fillname'])?></span></label>
+              <?php endforeach; ?>
+            </div>
+            <p id="leave-no-results" class="leaves-hint" hidden>لا يوجد موظفون بهذا الاسم.</p>
+          </fieldset>
         </fieldset>
         <div class="leaves-preview"><i class="bi bi-info-circle" aria-hidden="true"></i><span>ستظهر الأيام المحددة في الجدول باسم الإجازة، ولن تُحتسب ضمن ورديات AM أو PM.</span></div>
         <div class="leaves-modal-actions">
@@ -162,8 +176,15 @@ foreach ($employees as $employee) {
       </div>
     </div>
     <?php endif; ?>
+    <?php foreach ($display_months as $display_month):
+      extract($leave_calendar->build($display_month, $employees, $all_leaves));
+      $display_limit = $month_limits[$display_month] ?? $regular_employee_count;
+      $consultants_on_leave = count(array_filter($calendar, function ($row) {
+          return ($row['employee']['employee_type'] ?? 'employee') === 'consultant';
+      }));
+    ?>
     <section class="leaves-panel leaves-records">
-      <div class="leaves-panel-title"><span class="leaves-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></span><div><h2>إجازات <?=$escape($month_label)?></h2><p><?=count($calendar)?> موظف لديهم إجازات هذا الشهر — المسموح <?=(int)$employee_limit?></p></div></div>
+      <div class="leaves-panel-title"><span class="leaves-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></span><div><h2>إجازات <?=$escape($month_label)?></h2><p><?=count($calendar) - $consultants_on_leave?> موظف لديهم إجازات هذا الشهر — المسموح <?=(int)$display_limit?> | الاستشاريون: <?=$consultants_on_leave?> — المسموح 1</p></div></div>
       <div class="leaves-calendar-scroll" role="region" aria-label="جدول إجازات الشهر" tabindex="0">
       <table class="leaves-calendar" style="--leave-calendar-width: <?=$day_count * 32 + 340?>px">
         <caption>إجازات الموظفين لشهر <?=$escape($month_label)?></caption>
@@ -176,7 +197,7 @@ foreach ($employees as $employee) {
         <thead>
           <tr><th rowspan="2" class="employee-name">اسم الموظف</th><th rowspan="2">الرقم الوظيفي</th><th colspan="<?=$day_count?>"><?=$escape($month_label)?></th><th rowspan="2" class="leave-total">إجمالي الأيام</th></tr>
           <tr><?php for ($day = 1; $day <= $day_count; $day++):
-            $date = sprintf('%s-%02d', $month, $day);
+            $date = sprintf('%s-%02d', $display_month, $day);
             $weekend = in_array((int) date('w', strtotime($date)), array(5, 6), true);
           ?><th scope="col" class="<?=$weekend ? 'is-weekend' : ''?>"><?=$day?></th><?php endfor; ?></tr>
         </thead>
@@ -184,7 +205,7 @@ foreach ($employees as $employee) {
         <?php foreach ($calendar as $row): $employee = $row['employee']; ?>
           <tr><th scope="row" class="employee-name"><?=$escape($employee['user_fillname'])?></th><td><?=$escape(isset($employee['job_number']) && trim((string) $employee['job_number']) !== '' ? $employee['job_number'] : '—')?></td>
           <?php for ($day = 1; $day <= $day_count; $day++):
-            $date = sprintf('%s-%02d', $month, $day);
+            $date = sprintf('%s-%02d', $display_month, $day);
             $weekend = in_array((int) date('w', strtotime($date)), array(5, 6), true);
             $day_leaves = $row['days'][$day] ?? array();
             $details = array();
@@ -221,8 +242,9 @@ foreach ($employees as $employee) {
       </details>
       <?php endif; ?>
     </section>
+    <?php endforeach; ?>
   </div>
 </div>
 </div>
-<script src="<?=base_url('public/js/employees_leaves.js')?>?v=8"></script>
+<script src="<?=base_url('public/js/employees_leaves.js')?>?v=10"></script>
 <script src="<?=base_url('public/js/script.js')?>"></script>

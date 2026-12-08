@@ -198,7 +198,7 @@ $can_stocktaking = $CI->get_permission_enabled('stocktaking.view');
         <li class="sidebar-list-item <?php if($segment_2 == 'employees_timetable') {echo 'active';} ?>">
           <a href="<?php echo base_url().MOD_VALUE.'admin/employees_timetable'; ?>">
             <i class="bi bi-calendar-week"></i>
-             <span>جداول الموظفين</span>
+             <span>جدول الورديات</span>
           </a>
          </li>
         <?php endif; ?>

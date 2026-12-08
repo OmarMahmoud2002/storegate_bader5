@@ -1,6 +1,7 @@
 <?php
 // Isolated regression checks: php deploy/tests/employee_leaves.php
 define('BASEPATH', __DIR__);
+define('FCPATH', dirname(__DIR__, 2) . DIRECTORY_SEPARATOR);
 define('MOD_VALUE', '');
 class CI_Model {}
 require dirname(__DIR__, 2) . '/application/models/Model_employee_leaves.php';
@@ -175,6 +176,40 @@ $controller->index();
 checkLeave(count($controller->Leaves->created) === 1 && $controller->load->data['error'] !== '', 'Invalid category was accepted.');
 echo "Employee leave confirmation flow checks passed.\n";
 
+// Annual values are fixed by the server even with omitted or manipulated inputs.
+$controller->Leaves->limits['2026-01'] = 3;
+$controller->input->values = array('leave_type' => 'annual', 'start_date' => '2026-01-03',
+    'end_date' => '2026-01-04', 'employee_ids' => array('2'));
+$controller->index();
+checkLeave(count($controller->Leaves->created) === 2, 'Annual leave requires hidden name/color inputs.');
+$annual = $controller->Leaves->created[1];
+checkLeave($annual['name'] === 'إجازة' && $annual['color'] === '#000000' && $annual['employee_ids'] === array(2) && $annual['all_employees'] === 0, 'Annual defaults or chosen employee were not persisted.');
+$controller->input->values['name'] = 'Changed annual name';
+$controller->input->values['color'] = '#ff0000';
+$controller->index();
+checkLeave($controller->Leaves->created[2]['name'] === 'إجازة' && $controller->Leaves->created[2]['color'] === '#000000', 'Annual name/color can be overridden.');
+unset($controller->input->values['employee_ids']);
+$controller->index();
+checkLeave(count($controller->Leaves->created) === 3 && $controller->load->data['error'] !== '', 'Annual leave saved without an employee.');
+$pickerData = $data;
+$pickerData['values'] = $annual;
+$pickerDom = new DOMDocument();
+@$pickerDom->loadHTML('<?xml encoding="UTF-8">' . $view->render($pickerData));
+$pickerXpath = new DOMXPath($pickerDom);
+checkLeave($pickerXpath->query('//div[@id="leave-name-field"][@hidden]//input[@disabled]')->length === 1, 'Annual name field is visible or required.');
+checkLeave($pickerXpath->query('//div[@id="leave-color-field"][@hidden]//input[@disabled]')->length === 1, 'Annual color picker is visible or required.');
+checkLeave($pickerXpath->query('//fieldset[@id="leave-occasion-employees"][@hidden][@disabled]//input[@id="leave-all"]')->length === 1, 'Annual leave must hide and disable all-employees controls.');
+checkLeave($pickerXpath->query('//select[@id="leave-employee"][@required]/option[@selected][@value="2"]')->length === 1, 'Employee dropdown lost the selected employee.');
+$pickerData['values'] = array_merge($annual, array('leave_type' => 'occasion', 'name' => 'Occasion', 'color' => '#123abc'));
+@$pickerDom->loadHTML('<?xml encoding="UTF-8">' . $view->render($pickerData));
+$pickerXpath = new DOMXPath($pickerDom);
+checkLeave($pickerXpath->query('//div[@id="leave-name-field"][not(@hidden)]//input[not(@disabled)]')->length === 1, 'Occasion name input should remain available.');
+checkLeave($pickerXpath->query('//div[@id="leave-color-field"][not(@hidden)]//input[not(@disabled)]')->length === 1, 'Occasion color picker should remain available.');
+checkLeave($pickerXpath->query('//fieldset[@id="leave-occasion-employees"][not(@hidden)][not(@disabled)]//input[@id="leave-all"]')->length === 1, 'Occasion all-employees option missing.');
+checkLeave($pickerXpath->query('//div[@id="leave-employees"][@hidden]//select[@disabled]')->length === 1, 'Occasion must disable the annual employee dropdown.');
+checkLeave($pickerXpath->query('//fieldset[@id="leave-occasion-list"][not(@disabled)]//input[@checked][@value="2"]')->length === 1, 'Occasion employee selection was lost.');
+echo "Annual leave defaults and employee picker checks passed.\n";
+
 function expectLeaveDenial($controller, $permission, $method) {
     $controller->denied = array($permission);
     try {
@@ -186,6 +221,7 @@ function expectLeaveDenial($controller, $permission, $method) {
     throw new RuntimeException('Missing permission check: ' . $permission);
 }
 expectLeaveDenial($controller, 'employees_leaves.view', 'index');
+expectLeaveDenial($controller, 'employees_leaves.view', 'report');
 expectLeaveDenial($controller, 'employees_leaves.create', 'index');
 $controller->input->values['action'] = 'save_limit';
 expectLeaveDenial($controller, 'employees_leaves.limit.update', 'index');
@@ -227,9 +263,22 @@ checkLeave(count($registry->get_employee_leave_permissions()) === 4, 'Leave perm
 echo "Employee leave permission and visibility checks passed.\n";
 
 $period = new Timetable_period();
-foreach (array('2026-11-20' => '2026-11', '2026-11-21' => '2026-12', '2026-12-21' => '2026-12', '2026-12-22' => '2027-01', '2028-02-19' => '2028-02', '2028-02-20' => '2028-03') as $today => $expected) {
-    checkLeave($period->latest_month(new DateTimeImmutable($today)) === $expected, 'Ten-day month boundary failed: ' . $today);
+foreach (array('2026-09-20' => '2026-09', '2026-09-21' => '2026-10', '2026-09-30' => '2026-10', '2026-10-01' => '2027-12', '2026-11-20' => '2027-12', '2026-12-31' => '2027-12', '2027-01-01' => '2027-01', '2028-02-19' => '2028-02', '2028-02-20' => '2028-03', '2028-10-01' => '2029-12') as $today => $expected) {
+    checkLeave($period->latest_month(new DateTimeImmutable($today)) === $expected, 'Planning availability boundary failed: ' . $today);
 }
+
+$planningPeriod = new class extends Timetable_period {
+    public function today() { return new DateTimeImmutable('2026-10-01', new DateTimeZone('Africa/Cairo')); }
+};
+checkLeave(count($planningPeriod->dates('2027-12')) === 31, 'Next planning year must be accepted by timetable validation.');
+$data['latest_month'] = $planningPeriod->latest_month();
+$data['month'] = '2027-12';
+$planningDom = new DOMDocument();
+@$planningDom->loadHTML('<?xml encoding="UTF-8">' . $view->render($data));
+$planningXpath = new DOMXPath($planningDom);
+checkLeave($planningXpath->query('//select[@id="leave-year"]/option[@value="2027"]')->length === 1, 'Next year missing from leave filter in October.');
+checkLeave($planningXpath->query('//select[@id="leave-year"]/option[@value="2028"]')->length === 0, 'Leave filter exposed a year beyond the planning year.');
+checkLeave($planningXpath->query('//select[@id="leave-month"]/option')->length === 12, 'Next planning year must expose all twelve months.');
 echo "Leave month availability boundary checks passed.\n";
 
 $controller->denied = array();
@@ -278,3 +327,64 @@ $before_rows = $storage->db->rows;
 $storage->db->fail_month = '2026-06-01';
 checkLeave(!$storage->save_year_limits(2026, array_fill(1, 12, 99), 1) && $storage->db->rows === $before_rows, 'Failed yearly save must roll back every month.');
 echo "Yearly capacity transaction checks passed.\n";
+
+// Consultants have their own monthly allowance and never consume employee capacity.
+$capacityModel = new LeaveFixture();
+$capacityModel->limits = array('2026-01' => 1, '2026-02' => 1);
+$mixedPeople = array(
+    array('user_id' => 1, 'user_fillname' => 'Employee', 'employee_type' => 'employee'),
+    array('user_id' => 2, 'user_fillname' => 'Consultant A', 'employee_type' => 'consultant'),
+    array('user_id' => 3, 'user_fillname' => 'Consultant B', 'employee_type' => 'consultant'),
+    array('user_id' => 4, 'user_fillname' => 'Legacy employee'),
+);
+$regularLeave = array_merge($leave, array('start_date' => '2026-01-01', 'end_date' => '2026-01-02', 'employee_ids' => array(1)));
+$consultantLeave = array_merge($regularLeave, array('employee_ids' => array(2)));
+$secondConsultant = array_merge($regularLeave, array('start_date' => '2026-01-20', 'end_date' => '2026-01-21', 'employee_ids' => array(3)));
+checkLeave($capacityModel->regular_employee_count($mixedPeople) === 2, 'Default employee capacity includes consultants.');
+checkLeave($capacityModel->capacity_warnings($consultantLeave, $mixedPeople, array($regularLeave)) === array(), 'First consultant consumed employee capacity.');
+checkLeave($capacityModel->capacity_warnings($consultantLeave, $mixedPeople, array($consultantLeave, $consultantLeave)) === array(), 'Repeated leave for one consultant counted twice.');
+$consultantWarnings = $capacityModel->capacity_warnings($secondConsultant, $mixedPeople, array($consultantLeave));
+checkLeave($consultantWarnings === array(array('month' => '2026-01', 'count' => 2, 'limit' => 1, 'group' => 'consultant')), 'Second consultant in the same month must warn even on different days.');
+$nextMonthConsultant = array_merge($secondConsultant, array('start_date' => '2026-02-01', 'end_date' => '2026-02-02'));
+checkLeave($capacityModel->capacity_warnings($nextMonthConsultant, $mixedPeople, array($consultantLeave)) === array(), 'Consultant allowance leaked across months.');
+$crossMonthConsultant = array_merge($secondConsultant, array('start_date' => '2026-01-31', 'end_date' => '2026-02-02'));
+checkLeave(count($capacityModel->capacity_warnings($crossMonthConsultant, $mixedPeople, array($consultantLeave))) === 1, 'Cross-month consultant warning is incorrect.');
+$allPeopleLeave = array_merge($regularLeave, array('all_employees' => 1));
+$bothWarnings = $capacityModel->capacity_warnings($allPeopleLeave, $mixedPeople, array());
+checkLeave(count($bothWarnings) === 2 && $bothWarnings[0]['count'] === 2 && $bothWarnings[1]['count'] === 2, 'All-people leave must check the two allowances independently.');
+$capacityModel->limits['2026-01'] = 0;
+checkLeave($capacityModel->capacity_warnings($consultantLeave, $mixedPeople, array()) === array(), 'Zero employee capacity blocked the first consultant.');
+
+$consultantViewData = $data;
+$consultantViewData['employees'] = $mixedPeople;
+$consultantViewData['capacity_warnings'] = $consultantWarnings;
+$consultantViewData['confirmation_token'] = 'consultant-token';
+$consultantHtml = $view->render($consultantViewData);
+checkLeave(strpos($consultantHtml, 'المسموح استشاري واحد فقط') !== false, 'Consultant warning does not explain its separate allowance.');
+checkLeave(strpos($consultantHtml, 'id="leave-default-limit" data-count="2"') !== false, 'Limit dialog default still includes consultants.');
+
+$controller->Model_admin = new class($mixedPeople) {
+    private $people;
+    public function __construct($people) { $this->people = $people; }
+    public function getemployees() { return $this->people; }
+};
+$controller->Leaves = new class($consultantLeave) extends LeaveFixture {
+    public $created = array();
+    private $existing;
+    public function __construct($existing) { $this->existing = $existing; }
+    public function get_all() { return array($this->existing); }
+    public function create($values) { $this->created[] = $values; return true; }
+};
+$controller->Leaves->limits['2026-01'] = 0;
+$controller->input->values = array('leave_type' => 'annual', 'start_date' => '2026-01-20', 'end_date' => '2026-01-21', 'employee_ids' => array('3'));
+$controller->index();
+checkLeave(count($controller->Leaves->created) === 0 && $controller->load->data['capacity_warnings'][0]['group'] === 'consultant', 'Second consultant saved without approval.');
+$consultantToken = $controller->load->data['confirmation_token'];
+$controller->input->values['confirmation_token'] = 'invalid';
+$controller->index();
+checkLeave(count($controller->Leaves->created) === 0, 'Invalid approval saved a consultant leave.');
+$controller->input->values['confirmation_token'] = $controller->load->data['confirmation_token'];
+$controller->index();
+checkLeave(count($controller->Leaves->created) === 1, 'Explicit consultant approval did not save the leave.');
+checkLeave(!isset($controller->session->data['leave_capacity_confirmation']), 'Consultant approval token was not consumed.');
+echo "Separate employee and consultant capacity and approval checks passed.\n";

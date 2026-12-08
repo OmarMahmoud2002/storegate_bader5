@@ -57,56 +57,74 @@ document.addEventListener('DOMContentLoaded', function () {
   if (form) {
     const nameField = document.getElementById('leave-name-field');
     const nameInput = document.getElementById('leave-name');
+    const colorField = document.getElementById('leave-color-field');
+    const colorInput = document.getElementById('leave-color');
     const typeInputs = Array.from(form.querySelectorAll('[name="leave_type"]'));
-    let selectedType = typeInputs.find(input => input.checked)?.value || '';
-    const namesByType = {};
-    if (selectedType) namesByType[selectedType] = nameInput.value;
-    function showLeaveName(focus) {
-      nameField.hidden = !selectedType;
-      nameInput.disabled = !selectedType;
-      if (!selectedType) return;
-      nameInput.value = namesByType[selectedType] ?? (selectedType === 'annual' ? 'إجازة سنوية' : '');
-      if (focus) nameInput.focus();
+    const isInitialOccasion = typeInputs.some(input => input.checked && input.value === 'occasion');
+    let occasionName = isInitialOccasion ? nameInput.value : '';
+    let occasionColor = isInitialOccasion ? colorInput.value : '#151515';
+    const employee = document.getElementById('leave-employee');
+    const employeePicker = document.getElementById('leave-employees');
+    const occasionEmployees = document.getElementById('leave-occasion-employees');
+    const all = document.getElementById('leave-all');
+    const employeeList = document.getElementById('leave-occasion-list');
+    const checkboxes = Array.from(employeeList.querySelectorAll('input[type=checkbox]'));
+    function updateOccasionSelection() {
+      employeeList.hidden = all.checked;
+      employeeList.disabled = all.checked;
+      document.getElementById('leave-selected').textContent = 'المحدد: ' + checkboxes.filter(input => input.checked).length + ' موظف';
+      if (checkboxes.length) checkboxes[0].setCustomValidity('');
     }
-    showLeaveName(false);
-    typeInputs.forEach(input => input.addEventListener('change', function () {
-      if (selectedType) namesByType[selectedType] = nameInput.value;
-      selectedType = input.value;
-      showLeaveName(true);
-    }));
+    function showLeaveFields(focus) {
+      const selectedType = typeInputs.find(input => input.checked)?.value || '';
+      const isOccasion = selectedType === 'occasion';
+      nameField.hidden = !isOccasion;
+      colorField.hidden = !isOccasion;
+      nameInput.disabled = !isOccasion;
+      colorInput.disabled = !isOccasion;
+      employeePicker.hidden = isOccasion;
+      employee.disabled = isOccasion;
+      occasionEmployees.hidden = !isOccasion;
+      occasionEmployees.disabled = !isOccasion;
+      updateOccasionSelection();
+      nameInput.value = isOccasion ? occasionName : 'إجازة';
+      colorInput.value = isOccasion ? occasionColor : '#000000';
+      if (focus) (isOccasion ? nameInput : document.getElementById('leave-start')).focus();
+    }
+    nameInput.addEventListener('input', () => { occasionName = nameInput.value; });
+    colorInput.addEventListener('input', () => { occasionColor = colorInput.value; });
+    showLeaveFields(false);
+    typeInputs.forEach(input => input.addEventListener('change', () => showLeaveFields(true)));
     // A changed request requires a fresh server capacity check before it can be confirmed.
-    form.addEventListener('input', function () {
+    function invalidateConfirmation() {
       const token = document.getElementById('leave-confirmation-token');
       if (token) {
         token.value = '';
         document.getElementById('leave-save').textContent = 'حفظ الإجازة';
       }
-    });
-    const all = document.getElementById('leave-all');
-    const employees = document.getElementById('leave-employees');
-    const start = document.getElementById('leave-start');
-    const end = document.getElementById('leave-end');
-    const checkboxes = Array.from(employees.querySelectorAll('input[type=checkbox]'));
-    function updateSelection() {
-      document.getElementById('leave-selected').textContent = 'المحدد: ' + checkboxes.filter(input => input.checked).length + ' موظف';
-      if (checkboxes.length) checkboxes[0].setCustomValidity('');
     }
-    all.addEventListener('change', function () {
-      employees.hidden = all.checked;
-      employees.disabled = all.checked;
-      updateSelection();
-    });
-    checkboxes.forEach(input => input.addEventListener('change', updateSelection));
-    updateSelection();
+    form.addEventListener('input', invalidateConfirmation);
+    form.addEventListener('change', invalidateConfirmation);
+    all.addEventListener('change', updateOccasionSelection);
+    checkboxes.forEach(input => input.addEventListener('change', updateOccasionSelection));
     document.getElementById('leave-search').addEventListener('input', function () {
       let visible = 0;
       const term = this.value.trim().toLocaleLowerCase('ar');
-      employees.querySelectorAll('.leaves-employee').forEach(label => {
+      employeeList.querySelectorAll('.leaves-employee').forEach(label => {
         label.hidden = !label.textContent.toLocaleLowerCase('ar').includes(term);
         if (!label.hidden) visible++;
       });
       document.getElementById('leave-no-results').hidden = visible > 0;
     });
+    if (window.jQuery && window.jQuery.fn.select2) {
+      window.jQuery(employee).select2({
+        dir: 'rtl', width: '100%', placeholder: 'اختر موظف',
+        dropdownParent: window.jQuery(modal),
+        language: { noResults: () => 'لا يوجد موظفون بهذا الاسم.' }
+      }).on('change', invalidateConfirmation);
+    }
+    const start = document.getElementById('leave-start');
+    const end = document.getElementById('leave-end');
     function updateDates() {
       end.min = start.value;
       end.setCustomValidity(end.value && start.value && end.value < start.value ? 'تاريخ النهاية يجب أن يكون بعد البداية أو في نفس اليوم.' : '');
@@ -117,11 +135,12 @@ document.addEventListener('DOMContentLoaded', function () {
     end.addEventListener('change', updateDates);
     updateDates();
     form.addEventListener('submit', function (event) {
-      if (!all.checked && !checkboxes.some(input => input.checked)) {
+      if (!occasionEmployees.disabled && !all.checked && !checkboxes.some(input => input.checked)) {
         event.preventDefault();
         if (checkboxes.length) {
           document.getElementById('leave-search').value = '';
-          employees.querySelectorAll('.leaves-employee').forEach(label => { label.hidden = false; });
+          employeeList.querySelectorAll('.leaves-employee').forEach(label => { label.hidden = false; });
+          document.getElementById('leave-no-results').hidden = true;
           checkboxes[0].setCustomValidity('اختر موظفًا واحدًا على الأقل.');
           checkboxes[0].reportValidity();
         } else alert('لا يوجد موظفون للاختيار.');

@@ -13,13 +13,11 @@
   const progressBar = document.getElementById('productUploadProgressBar');
   const progressText = document.getElementById('productUploadProgressText');
   const progressFill = document.getElementById('productUploadProgressFill');
-  const toast = document.getElementById('productUploadToast');
   const closeButtons = modal.querySelectorAll('[data-upload-close]');
   let busy = false;
   let succeeded = false;
   let requiresConfirmation = false;
   let closeTimer;
-  let toastTimer;
   let previousOverflow = '';
   let previousFocus;
 
@@ -32,6 +30,8 @@
   function setBusy(value) {
     busy = value;
     modal.setAttribute('aria-busy', String(value));
+    modal.classList.toggle('is-uploading', value);
+    modal.classList.toggle('is-success', succeeded);
     fileInput.disabled = value || succeeded;
     submit.disabled = value || succeeded;
     confirm.disabled = value || succeeded;
@@ -44,19 +44,12 @@
     modal.classList.add('hide');
     document.body.style.overflow = previousOverflow;
     if (previousFocus && previousFocus.isConnected) previousFocus.focus();
-    if (succeeded) {
-      clearTimeout(toastTimer);
-      toast.classList.remove('hide');
-      toastTimer = setTimeout(function () { toast.classList.add('hide'); }, 2000);
-    }
   }
 
   opener.addEventListener('click', function (event) {
     event.preventDefault();
     if (!modal.classList.contains('hide')) return;
     form.reset();
-    clearTimeout(toastTimer);
-    toast.classList.add('hide');
     succeeded = false;
     requiresConfirmation = false;
     setBusy(false);
@@ -81,7 +74,7 @@
       closeModal();
     } else if (event.key === 'Tab') {
       const controls = Array.from(modal.querySelectorAll('button, input')).filter(function (control) {
-        return !control.disabled && !control.classList.contains('hide');
+        return !control.disabled && control.getClientRects().length > 0;
       });
       event.preventDefault();
       if (!controls.length) return;
@@ -112,6 +105,7 @@
     const data = new FormData(form);
     if (confirmed && requiresConfirmation) data.append('confirm_old_file', '1');
     setBusy(true);
+    modal.focus();
     showMessage('', 'error');
     progress.classList.remove('hide');
     progressBar.setAttribute('aria-valuenow', '0');
@@ -144,13 +138,13 @@
       submit.classList.toggle('hide', requiresConfirmation);
       if (response.status === 'success') {
         succeeded = true;
-        showMessage('تم رفع الملف بنجاح', 'success');
+        showMessage('تم إضافة المنتجات بنجاح', 'success');
         const status = document.querySelector('.stock-upload-status');
         if (status && response.uploaded_at_label) {
           status.classList.remove('is-stale');
           status.querySelector('span').textContent = response.uploaded_at_label;
         }
-        closeTimer = setTimeout(closeModal, 400);
+        closeTimer = setTimeout(closeModal, 2000);
       } else {
         showMessage(response.message || 'تعذر رفع الملف، يرجى المحاولة مرة أخرى.', requiresConfirmation ? 'warning' : 'error');
       }

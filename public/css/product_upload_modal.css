@@ -69,3 +69,12 @@
 .product-upload-modal .serial-note-cancel-button { border: 1px solid #d0d5dd; background: #fff; color: #475467; }
 .product-upload-modal .serial-note-save-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; box-shadow: 0 10px 22px rgba(102, 126, 234, .22); }
 .product-upload-modal button:focus-visible, .product-upload-modal input:focus-visible { outline: 2px solid #7660bd; outline-offset: 3px; }
+.product-upload-modal.is-uploading .serial-note-modal-head,
+.product-upload-modal.is-success .serial-note-modal-head,
+.product-upload-modal.is-uploading .product-upload-file-label,
+.product-upload-modal.is-success .product-upload-file-label,
+.product-upload-modal.is-uploading .serial-note-modal-actions,
+.product-upload-modal.is-success .serial-note-modal-actions { display: none; }
+.product-upload-modal.is-uploading .product-upload-progress { margin-top: 0; }
+.product-upload-modal.is-success .product-upload-message { display: grid; justify-items: center; gap: 16px; margin: 0; padding: 24px 12px; border: 0; background: transparent; text-align: center; font-size: 20px; }
+.product-upload-modal.is-success .product-upload-message::before { content: "\F26A"; font-family: "bootstrap-icons"; font-size: 56px; line-height: 1; color: #12b76a; }

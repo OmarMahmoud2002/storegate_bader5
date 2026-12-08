@@ -1,4 +1,4 @@
-<title>جدول الدوام الأسبوعي</title>
+<title>جدول الورديات</title>
 <?php $this->load->view('view_header'); ?>
 <?php $this->load->view('view_admin_sidebar');?>
 
@@ -23,7 +23,7 @@ $can_show_supervisors_timetable = $CI->get_permission_enabled('employees_timetab
 </style>
 
 <div class="app-content admin-ui-page admin-ui-timetable employees-timetable-page" style="height: fit-content;">
-  <h2 class="text-center mb-4">جدول الدوام الأسبوعي</h2>
+  <h2 class="text-center mb-4">جدول الورديات</h2>
 
   <div class="d-flex gap-3 mb-4 timetable-toolbar">
     <div class="d-flex align-items-center gap-2">
@@ -76,7 +76,18 @@ $can_show_supervisors_timetable = $CI->get_permission_enabled('employees_timetab
 
   <div id="timetableMessage" role="status" hidden></div>
 
-  <div class="table-responsive timetable-table-shell" aria-label="جدول الدوام الأسبوعي">
+  <dialog id="exportOrientationDialog" class="timetable-export-dialog" aria-labelledby="exportOrientationTitle" dir="rtl">
+    <div class="timetable-export-dialog-header">
+      <h3 id="exportOrientationTitle">اختر اتجاه صفحة A4</h3>
+      <button type="button" class="timetable-export-close" data-close-export aria-label="إغلاق"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </div>
+    <div class="timetable-orientation-options">
+      <button type="button" data-export-orientation="portrait"><i class="bi bi-file-earmark" aria-hidden="true"></i><span>بالطول</span></button>
+      <button type="button" data-export-orientation="landscape"><i class="bi bi-file-earmark" aria-hidden="true"></i><span>بالعرض</span></button>
+    </div>
+  </dialog>
+
+  <div class="table-responsive timetable-table-shell" aria-label="جدول الورديات">
     <div id="scheduleTableContainer"></div>
   </div>
 

@@ -16,6 +16,13 @@ class Model_settings extends CI_Model {
         return $this->rows2Array($result);
     }
 
+    public function annual_leave_days() {
+        $fields = $this->get_fields(array('field' => 'annual_leave_days'));
+        $value = $fields['annual_leave_days'] ?? 25;
+        $days = filter_var($value, FILTER_VALIDATE_INT, array('options' => array('min_range' => 0, 'max_range' => 366)));
+        return $days === false ? 25 : $days;
+    }
+
     public function rows2Array($fields_rows) {
         $result = [];
         foreach ($fields_rows as $row) {

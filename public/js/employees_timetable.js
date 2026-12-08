@@ -6,9 +6,9 @@ const months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'ماي�
 const labels = {am: 'AM', pm: 'PM', store_am: 'Store AM', store_pm: 'Store PM', off: 'OFF', note: 'ملاحظة', leave: 'إجازة'};
 let employees = [], supervisors = [], cells = {}, bossCells = {}, leaves = [], overrides = {}, approvals = {};
 let currentCell = null, busy = true, ready = false;
-let year = Number(localStorage.getItem('selectedYear')) || Number(config.today.slice(0, 4));
-let month = localStorage.getItem('selectedMonth') === null ? Number(config.today.slice(5, 7)) - 1 : Number(localStorage.getItem('selectedMonth'));
-let week = localStorage.getItem('selectedWeek') || '0';
+let year = Number(config.today.slice(0, 4));
+let month = Number(config.today.slice(5, 7)) - 1;
+let week = String(Math.floor((new Date(year, month, 1).getDay() + Number(config.today.slice(8, 10)) - 1) / 7));
 const escapeText = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const dateKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const monthKey = () => `${year}-${String(month + 1).padStart(2, '0')}`;
@@ -36,9 +36,6 @@ function message(text, error = false) {
   const target = document.getElementById('timetableMessage');
   target.textContent = text; target.className = error ? 'alert alert-danger' : 'alert alert-success'; target.hidden = !text;
 }
-function saveSelection() {
-  localStorage.setItem('selectedYear', year); localStorage.setItem('selectedMonth', month); localStorage.setItem('selectedWeek', week);
-}
 function filters() {
   const maxYear = Number(config.latestMonth.slice(0, 4));
   if (!Number.isInteger(year) || year < 2024 || year > maxYear) year = Number(config.today.slice(0, 4));
@@ -49,7 +46,6 @@ function filters() {
   }).join('');
   document.getElementById('monthSelect').innerHTML = months.slice(0, maxMonth + 1).map((name, i) => `<option value="${i}" ${i === month ? 'selected' : ''}>${name}</option>`).join('');
   if (week !== 'all' && (!/^[0-5]$/.test(week) || Number(week) >= weekCount())) week = '0';
-  saveSelection();
 }
 function header(dates, title) {
   return `<thead><tr><th class="employee-name-col">${title}</th>${dates.map(date => `<th class="${date.getMonth() !== month ? 'outside-month' : ''}"><span class="day-name">${days[date.getDay()]}</span><br><span class="date">${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}</span></th>`).join('')}</tr></thead>`;
@@ -62,6 +58,20 @@ function personRow(person, dates, group) {
     const type = Object.prototype.hasOwnProperty.call(labels, value.type) ? value.type : (value.status ? 'note' : 'white');
     return `<td class="schedule-cell bg-${type} ${locked(group, key) ? 'cell-approved' : ''}" ${editable ? 'tabindex="0" role="button"' : ''} data-user="${person.user_id}" data-group="${group}" data-date="${key}" title="${escapeText(value.status)}">${escapeText(value.status)}</td>`;
   }).join('')}</tr>`;
+}
+function employeeTotals(dates, rowsOnly = false) {
+  const totals = dates.map(date => {
+    if (date.getMonth() !== month) return null;
+    const counts = {am: 0, pm: 0, off: 0};
+    for (const person of employees) {
+      const {type} = valueFor(person, dateKey(date), 'employee');
+      if (Object.prototype.hasOwnProperty.call(counts, type)) counts[type]++;
+    }
+    return counts;
+  });
+  const rows = ['am', 'pm', 'off'].map(type => `<tr><th scope="row" class="employee-name-col bg-${type}">${labels[type]}</th>${totals.map(counts => counts ? `<td>${counts[type]}</td>` : '<td class="outside-month" aria-label="خارج الشهر">—</td>').join('')}</tr>`).join('');
+  if (rowsOnly) return rows;
+  return `<div class="timetable-summary"><h3>المجموع</h3><table class="table table-bordered timetable-grid" aria-label="مجموع الورديات اليومي للموظفين">${header(dates, 'نوع الوردية')}<tbody>${rows}</tbody></table></div>`;
 }
 function render() {
   document.getElementById('dropdownMenu').style.display = 'none'; currentCell = null;
@@ -79,7 +89,7 @@ function render() {
     const people = group === 'employee' ? employees : supervisors;
     container.innerHTML = weeks().map(index => {
       const dates = weekDates(index);
-      return `<section class="timetable-week"><h3>الأسبوع ${index + 1} — ${group === 'employee' ? 'الموظفون والاستشاريون' : 'المشرفون'}</h3><table class="table table-bordered timetable-grid">${header(dates, group === 'employee' ? 'الموظف' : 'المشرف')}<tbody>${people.length ? people.map(person => personRow(person, dates, group)).join('') : '<tr><td colspan="8">لا يوجد أشخاص ضمن هذا التصنيف</td></tr>'}</tbody></table></section>`;
+      return `<section class="timetable-week"><h3>الأسبوع ${index + 1} — ${group === 'employee' ? 'الموظفون' : 'المشرفون'}</h3><table class="table table-bordered timetable-grid">${header(dates, group === 'employee' ? 'الموظف' : 'المشرف')}<tbody>${people.length ? people.map(person => personRow(person, dates, group)).join('') : '<tr><td colspan="8">لا يوجد أشخاص ضمن هذا التصنيف</td></tr>'}</tbody></table>${group === 'employee' ? employeeTotals(dates) : ''}</section>`;
     }).join('');
   }
   const count = activeDates().reduce((sum, date) => sum + groups().filter(group => locked(group, date)).length, 0);
@@ -152,73 +162,98 @@ function changeApproval(action) {
   if (!busy && ready) return post('timetable_approval', {month: monthKey(), week, action}, action === 'approve' ? 'تم اعتماد وحفظ الفترة المعروضة وقفل تعديلها.' : 'تم فتح الفترة المعروضة للتعديل. اعتمدها مرة أخرى بعد الانتهاء.');
 }
 
-// Both export paths use measured A4 pages with repeated day headings.
-const exportStyles = `
- @page{size:A4 landscape;margin:10mm}
+// Both export paths keep each week's tables together on one measured A4 page.
+function exportLayout(orientation) {
+  return orientation === 'portrait' ? {orientation: 'portrait', width: 190, height: 277} : {orientation: 'landscape', width: 277, height: 190};
+}
+const exportStyles = layout => `
+ @page{size:A4 ${layout.orientation};margin:10mm}
  .export-page,.export-page *{box-sizing:border-box}
- .export-page{font-family:Tahoma,Arial,sans-serif;color:#18243b;direction:rtl;width:277mm;height:189mm;padding:2mm;overflow:hidden;background:white;break-after:page;page-break-after:always}
- .export-page:last-child{break-after:auto;page-break-after:auto}.export-page h2{font-size:18px;margin:0 0 6px}
- .export-meta{font-size:11px;margin-bottom:8px;display:flex;justify-content:space-between}
+ .export-page{font-family:Tahoma,Arial,sans-serif;color:#18243b;direction:rtl;width:${layout.width}mm;height:${layout.height - 1}mm;padding:2mm;overflow:hidden;background:white;display:flex;flex-direction:column;break-after:page;page-break-after:always}
+ .export-page:last-child{break-after:auto;page-break-after:auto}.export-page h2{font-size:18px;margin:0 0 8px;text-align:center;flex-shrink:0}
+ .export-tables-space{flex:1;min-height:0}.export-tables{transform-origin:top center;display:flow-root}
  .export-page table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;margin:0 0 8px}
- .export-page th,.export-page td{border:1px solid #b7c2d1;padding:5px 3px;text-align:center;vertical-align:middle;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;min-width:0;height:auto}
+ .export-page .export-tables table + table{position:relative;margin-top:16px}
+ .export-page .export-tables table + table::before{content:"";position:absolute;top:-9px;inset-inline:0;border-top:1px solid #9caac0}
+ .export-page th,.export-page td{border:1px solid #b7c2d1;padding:3px;text-align:center;vertical-align:middle;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.35;min-width:0;height:auto}
  .export-page thead th,.export-section{background:#e9edf7;font-weight:bold}.export-page .employee-name-col{width:19%}.export-page .employee-role{display:block;font-size:9px}
+ .export-page .export-leave-notes{font-size:9px;line-height:1.5;margin-top:6px;color:#42523b;overflow-wrap:anywhere;flex-shrink:0}
+ .export-page .export-leave-notes p{margin:2px 0}
+ .export-page .export-leave-swatch{display:inline-block;width:9px;height:9px;border:1px solid #b2c79f;margin-inline-end:4px;vertical-align:middle}
  .export-page .bg-am{background:#d8eef7!important}.export-page .bg-pm{background:#e4ddf7!important}.export-page .bg-store_am{background:#ffdfc2!important}.export-page .bg-store_pm{background:#f8c8d5!important}
  .export-page .bg-off{background:#d6d600!important;color:#2b2d42!important}.export-page .bg-leave{background:#dfefce!important}.export-page .bg-note{background:#fff3cd!important}.export-page .outside-month{background:#f2f2f2;color:#999}
  @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 `;
-function buildExport() {
-  const root = document.createElement('div'); root.className = 'timetable-export';
-  root.style.cssText = 'position:fixed;left:-20000px;top:0;width:277mm;direction:rtl;background:white';
-  const style = document.createElement('style');
-  style.textContent = exportStyles;
-  root.append(style); document.body.append(root);
-  let pageNumber = 0;
-  for (const index of weeks()) {
-    const dates = weekDates(index); let page, tbody;
-    function newPage(group) {
-      page = document.createElement('section'); page.className = 'export-page';
-      const status = activeDates().every(date => groups().every(g => locked(g, date))) ? 'معتمد' : 'مسودة / معتمد جزئيًا';
-      page.innerHTML = `<h2>جدول الدوام — ${months[month]} ${year} — الأسبوع ${index + 1}</h2><div class="export-meta"><span>الأيام خارج الشهر غير مشمولة</span><span>${status} · صفحة ${++pageNumber}</span></div><table>${header(dates, group === 'employee' ? 'الموظف' : 'المشرف')}<tbody></tbody></table>`;
-      root.append(page); tbody = page.querySelector('tbody');
+function exportLeaveNotes(people, dates) {
+  const notes = new Map();
+  for (const date of dates) {
+    if (date.getMonth() !== month) continue;
+    const key = dateKey(date);
+    for (const person of people) {
+      const value = valueFor(person, key, 'employee');
+      if (value.type !== 'leave') continue;
+      const name = value.status || labels.leave;
+      if (!notes.has(name)) notes.set(name, new Set());
+      notes.get(name).add(key);
     }
+  }
+  return Array.from(notes, ([name, dates]) => `<p><span class="export-leave-swatch bg-leave" aria-hidden="true"></span>${escapeText(name)} — التاريخ: ${Array.from(dates, date => `<bdi>${escapeText(date)}</bdi>`).join('، ')}</p>`).join('');
+}
+function buildExport(layout = exportLayout('landscape')) {
+  const root = document.createElement('div'); root.className = 'timetable-export';
+  root.style.cssText = `position:fixed;left:-20000px;top:0;width:${layout.width}mm;direction:rtl;background:white`;
+  const style = document.createElement('style');
+  style.textContent = exportStyles(layout);
+  root.append(style); document.body.append(root);
+  for (const index of weeks()) {
+    const dates = weekDates(index);
+    const page = document.createElement('section'); page.className = 'export-page';
+    const title = document.createElement('h2');
+    title.textContent = `جدول الورديات — ${months[month]} ${year} — الأسبوع ${index + 1}`;
+    page.append(title);
+    const space = document.createElement('div'); space.className = 'export-tables-space';
+    const tables = document.createElement('div'); tables.className = 'export-tables';
+    space.append(tables); page.append(space);
     for (const group of groups()) {
       const people = group === 'employee' ? employees : supervisors;
-      if (!page) newPage(group);
-      const heading = document.createElement('tr'); heading.innerHTML = `<th colspan="8" class="export-section">${group === 'employee' ? 'الموظفون والاستشاريون' : 'المشرفون'}</th>`; tbody.append(heading);
-      for (const person of people) {
-        const template = document.createElement('template'); template.innerHTML = `<table><tbody>${personRow(person, dates, group)}</tbody></table>`;
-        const row = template.content.querySelector('tr'); row.querySelectorAll('[tabindex]').forEach(cell => { cell.removeAttribute('tabindex'); cell.removeAttribute('role'); }); tbody.append(row);
-        if (page.scrollHeight > page.clientHeight) {
-          row.remove(); if (!heading.nextElementSibling && heading.parentNode) heading.remove();
-          newPage(group); tbody.append(row);
-          if (page.scrollHeight > page.clientHeight) row.style.fontSize = '8px';
-        }
-      }
+      const table = document.createElement('table');
+      table.innerHTML = `${header(dates, group === 'employee' ? 'الموظف' : 'المشرف')}<tbody><tr><th colspan="8" class="export-section">${group === 'employee' ? 'الموظفون' : 'المشرفون'}</th></tr>${people.map(person => personRow(person, dates, group)).join('')}${group === 'employee' ? employeeTotals(dates, true) : ''}</tbody>`;
+      table.querySelectorAll('[tabindex]').forEach(cell => { cell.removeAttribute('tabindex'); cell.removeAttribute('role'); });
+      tables.append(table);
+    }
+    const notes = document.createElement('div'); notes.className = 'export-leave-notes';
+    notes.innerHTML = exportLeaveNotes(employees, dates); page.append(notes);
+    root.append(page);
+    const availableHeight = space.getBoundingClientRect().height;
+    const contentHeight = tables.getBoundingClientRect().height;
+    if (contentHeight > availableHeight && availableHeight > 0) {
+      tables.style.transform = `scale(${availableHeight / contentHeight})`;
     }
   }
   return root;
 }
-async function exportSchedule(mode) {
+async function exportSchedule(mode, orientation) {
   if (busy || !ready) return;
   busy = true; render(); let root;
   try {
+    const layout = exportLayout(orientation);
     if (document.fonts?.ready) await document.fonts.ready;
-    root = buildExport();
+    root = buildExport(layout);
     if (mode === 'pdf') {
       if (typeof html2pdf === 'undefined') throw new Error('تعذر تحميل أداة PDF. استخدم الطباعة ثم حفظ بتنسيق PDF أو أعد المحاولة.');
       let pdf;
       // Separate canvases avoid browser size limits for long monthly schedules.
       for (const page of root.querySelectorAll('.export-page')) {
-        const worker = html2pdf().set({margin: 10, html2canvas: {scale: 2, backgroundColor: '#ffffff'}, jsPDF: {unit: 'mm', format: 'a4', orientation: 'landscape'}}).from(page).toPdf();
+        const worker = html2pdf().set({margin: 10, html2canvas: {scale: 2, backgroundColor: '#ffffff'}, jsPDF: {unit: 'mm', format: 'a4', orientation: layout.orientation}}).from(page).toPdf();
         const single = await worker.get('pdf');
         if (!pdf) pdf = single;
-        else { const canvas = await worker.get('canvas'); pdf.addPage(); pdf.addImage(canvas.toDataURL('image/jpeg', 0.98), 'JPEG', 10, 10, 277, 189); }
+        else { const canvas = await worker.get('canvas'); pdf.addPage('a4', layout.orientation); pdf.addImage(canvas.toDataURL('image/jpeg', 0.98), 'JPEG', 10, 10, layout.width, layout.height - 1); }
       }
-      pdf.save(`جدول_الدوام_${monthKey()}_${week === 'all' ? 'الشهر' : 'الأسبوع_' + (Number(week) + 1)}.pdf`);
+      pdf.save(`جدول_الورديات_${monthKey()}_${week === 'all' ? 'الشهر' : 'الأسبوع_' + (Number(week) + 1)}.pdf`);
     } else {
       const frame = document.createElement('iframe'); frame.style.cssText = 'position:fixed;width:0;height:0;border:0'; document.body.append(frame);
       const doc = frame.contentDocument;
-      doc.open(); doc.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>جدول الدوام ${monthKey()}</title><style>body{margin:0}${exportStyles}</style></head><body>${Array.from(root.querySelectorAll('.export-page'), page => page.outerHTML).join('')}</body></html>`); doc.close();
+      doc.open(); doc.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>جدول الورديات ${monthKey()}</title><style>body{margin:0}${exportStyles(layout)}</style></head><body>${Array.from(root.querySelectorAll('.export-page'), page => page.outerHTML).join('')}</body></html>`); doc.close();
       await doc.fonts.ready; frame.contentWindow.addEventListener('afterprint', () => frame.remove(), {once: true}); frame.contentWindow.focus(); frame.contentWindow.print();
     }
   } catch (error) { message(error.message || 'تعذر تجهيز الملف.', true); }
@@ -228,8 +263,20 @@ document.addEventListener('DOMContentLoaded', () => {
   filters();
   document.getElementById('yearSelect').addEventListener('change', event => { year = Number(event.target.value); filters(); load(); });
   document.getElementById('monthSelect').addEventListener('change', event => { month = Number(event.target.value); filters(); load(); });
-  document.querySelectorAll('.week-btn').forEach(button => button.addEventListener('click', () => { week = button.dataset.week; saveSelection(); render(); }));
-  document.querySelectorAll('[data-export]').forEach(button => button.addEventListener('click', () => exportSchedule(button.dataset.export)));
+  document.querySelectorAll('.week-btn').forEach(button => button.addEventListener('click', () => { week = button.dataset.week; render(); }));
+  const exportDialog = document.getElementById('exportOrientationDialog');
+  document.querySelectorAll('[data-export]').forEach(button => button.addEventListener('click', () => {
+    if (busy || !ready) return;
+    exportDialog.dataset.mode = button.dataset.export;
+    exportDialog.showModal();
+  }));
+  exportDialog.querySelector('[data-close-export]').addEventListener('click', () => exportDialog.close());
+  exportDialog.addEventListener('click', event => { if (event.target === exportDialog) exportDialog.close(); });
+  exportDialog.querySelectorAll('[data-export-orientation]').forEach(button => button.addEventListener('click', () => {
+    const mode = exportDialog.dataset.mode;
+    exportDialog.close();
+    exportSchedule(mode, button.dataset.exportOrientation);
+  }));
   document.getElementById('approveSchedule')?.addEventListener('click', event => changeApproval(event.currentTarget.dataset.action));
   document.addEventListener('click', event => {
     const option = event.target.closest('[data-option]');

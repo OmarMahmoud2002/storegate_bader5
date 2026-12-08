@@ -11,6 +11,10 @@ class Timetable_period
     public function latest_month($today = null)
     {
         $today = $today ?: $this->today();
+        // Open the next planning year three months before the current year ends.
+        if ((int) $today->format('n') >= 10) {
+            return ((int) $today->format('Y') + 1) . '-12';
+        }
         $next = $today->modify('first day of next month');
         return ($today >= $next->modify('-10 days') ? $next : $today)->format('Y-m');
     }

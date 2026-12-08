@@ -16,6 +16,7 @@ $can_edit_settings = $CI->get_permission_enabled('settings.update');
         <li class="active" data-sec=".fist_section">عامة</li>
         <li data-sec=".second_section"> SMTP اعدادت</li>
         <li data-sec=".third_section">إعدادات النماذج</li>
+        <li data-sec=".leaves_section">إجازات الموظفين</li>
     </ul>
     <div class="all_sections">
         <div class="sec fist_section">
@@ -41,6 +42,19 @@ $can_edit_settings = $CI->get_permission_enabled('settings.update');
                 <button class="save">حفظ</button>
             <?php endif; ?>
         </form>
+        </div>
+        <div class="sec leaves_section">
+        <?=form_open('', array('class' => 'leave-settings-form'))?>
+            <input type="hidden" name="settings_section" value="leaves">
+            <?php if (!empty($leave_settings_error)): ?><p role="alert"><?=safe_data($leave_settings_error)?></p><?php endif; ?>
+            <?php if (!empty($leave_settings_success)): ?><p role="status"><?=safe_data($leave_settings_success)?></p><?php endif; ?>
+            <div class="inpt">
+                <label for="annual-leave-days">عدد أيام الإجازة السنوية لكل موظف</label>
+                <input id="annual-leave-days" type="number" name="annual_leave_days" min="0" max="366" step="1" required value="<?=(int)($annual_leave_days ?? 25)?>" <?=$can_edit_settings ? '' : 'disabled'?>>
+                <!-- <p>القيمة الافتراضية 25 يومًا. تغييرها يحدّث رصيد جميع الموظفين في تقارير السنوات، مع الاحتفاظ بالإجازات المسجلة.</p> -->
+            </div>
+            <?php if ($can_edit_settings): ?><button class="save">حفظ</button><?php endif; ?>
+        <?=form_close()?>
         </div>
         <div class="sec second_section">
         <form method="post">
@@ -119,5 +133,8 @@ $can_edit_settings = $CI->get_permission_enabled('settings.update');
 
 <script src="<?php echo base_url(); ?>public/js/script.js?a=<?php $date=date_create();echo date_timestamp_get($date);?>"></script>
 <script src="<?php echo base_url(); ?>public/js/settings.js?a=<?php $date=date_create();echo date_timestamp_get($date);?>"></script>
+<?php if (!empty($leave_settings_error) || !empty($leave_settings_success)): ?>
+<script>$(function () { $('.links_stng li[data-sec=".leaves_section"]').trigger('click'); });</script>
+<?php endif; ?>
 
 <?php $this->load->view('view_footer'); ?>

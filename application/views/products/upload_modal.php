@@ -1,5 +1,5 @@
 <?php if ($can_upload_products): ?>
-<div id="productUploadModal" class="serial-note-modal product-upload-modal hide" role="dialog" aria-modal="true" aria-labelledby="productUploadTitle" aria-describedby="productUploadDescription" dir="rtl">
+<div id="productUploadModal" class="serial-note-modal product-upload-modal hide" role="dialog" aria-modal="true" aria-labelledby="productUploadTitle" aria-describedby="productUploadDescription" dir="rtl" tabindex="-1">
   <div class="serial-note-modal-card">
     <div class="serial-note-modal-head">
       <div class="serial-note-modal-title">
@@ -32,7 +32,6 @@
     </form>
   </div>
 </div>
-<div id="productUploadToast" class="product-upload-toast hide" role="status" aria-live="polite" dir="rtl"><i class="bi bi-check-circle-fill" aria-hidden="true"></i><span>تم رفع الملف بنجاح</span></div>
 <?php endif; ?>
-<link rel="stylesheet" href="<?= base_url('public/css/product_upload_modal.css') ?>?v=2">
-<script src="<?= base_url('public/js/product_upload_modal.js') ?>?v=3"></script>
+<link rel="stylesheet" href="<?= base_url('public/css/product_upload_modal.css') ?>?v=3">
+<script src="<?= base_url('public/js/product_upload_modal.js') ?>?v=4"></script>

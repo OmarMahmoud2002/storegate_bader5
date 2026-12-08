@@ -970,7 +970,16 @@ class Other extends MY_Controller {
 			
 			$settings_section = $this->input->post('settings_section');
 
-			if ($settings_section === 'forms') {
+			if ($settings_section === 'leaves') {
+				$value = $this->input->post('annual_leave_days');
+				$days = is_scalar($value) ? filter_var($value, FILTER_VALIDATE_INT, array('options' => array('min_range' => 0, 'max_range' => 366))) : false;
+				if ($days === false || $days === null) {
+					$this->data['leave_settings_error'] = 'اكتب عدد أيام صحيحًا من 0 إلى 366.';
+				} else {
+					$this->Settings->set_field('annual_leave_days', $days);
+					$this->data['leave_settings_success'] = 'تم حفظ رصيد الإجازة السنوية.';
+				}
+			} else if ($settings_section === 'forms') {
 				$this->Variables->setdata('forms_manager_name', $this->encode_forms_value($this->input->post('manager_name', true)));
 				$this->Variables->setdata('forms_manager_employee_id', $this->encode_forms_value($this->input->post('manager_employee_id', true)));
 				$this->Variables->setdata('forms_stamp', $this->encode_forms_value($this->input->post('stamp', true)));
@@ -1000,6 +1009,7 @@ class Other extends MY_Controller {
 		}
 
 		$this->data['settings'] = $this->Settings->get_fields();
+		$this->data['annual_leave_days'] = $this->Settings->annual_leave_days();
 		$this->data['forms_settings'] = $this->get_forms_defaults();
 
 		$this->load->view('view_admin_settings', $this->data);

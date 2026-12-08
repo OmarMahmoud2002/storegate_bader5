@@ -19,6 +19,7 @@ class Employees_leaves extends MY_Controller
     {
         $this->check_permission('employees_leaves.view');
         $data = array('employees' => $this->Model_admin->getemployees(), 'leaves' => $this->Leaves->get_all());
+        $employee_count = $this->Leaves->regular_employee_count($data['employees']);
         $this->load->model('Model_notifications', 'Notifications');
         $notification_filter = array('user_id' => $this->session->userdata('user_id'));
         $data['notifications'] = array_reverse($this->Notifications->get_notifications($notification_filter));
@@ -28,13 +29,14 @@ class Employees_leaves extends MY_Controller
         $data['can_delete'] = $this->get_permission_enabled('employees_leaves.delete');
         $data['can_set_limit'] = $this->get_permission_enabled('employees_leaves.limit.update');
         $data['can_view_timetable'] = $this->get_permission_enabled('employees_timetable.view');
-        $data['values'] = array('leave_type' => '', 'color' => '#151515', 'name' => '', 'start_date' => '', 'end_date' => '', 'all_employees' => 1, 'employee_ids' => array());
+        $data['values'] = array('leave_type' => '', 'color' => '#151515', 'name' => '', 'start_date' => '', 'end_date' => '', 'all_employees' => 0, 'employee_ids' => array());
         require_once dirname(__DIR__, 2) . '/libraries/Timetable_period.php';
         $period = new Timetable_period();
         $data['latest_month'] = $period->latest_month();
         $month = (string) $this->input->get('month');
         if (!preg_match('/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/D', $month) || $month < '2024-01' || $month > $data['latest_month']) $month = $period->today()->format('Y-m');
         $data['month'] = $month;
+        $data['all_months'] = $this->input->get('all_months') === '1';
         $data['capacity_warnings'] = array();
         $data['confirmation_token'] = '';
         $data['error'] = '';
@@ -69,7 +71,7 @@ class Employees_leaves extends MY_Controller
             }
         }
         $data['month_limits'] = $this->Leaves->get_month_limits();
-        $data['employee_limit'] = $this->Leaves->get_month_limit($month, count($data['employees']));
+        $data['employee_limit'] = $this->Leaves->get_month_limit($month, $employee_count);
         if ($this->input->method() === 'post' && $this->input->post('action') !== 'save_limit') {
             $this->check_permission('employees_leaves.create');
             $values = array(
@@ -81,6 +83,10 @@ class Employees_leaves extends MY_Controller
                 'all_employees' => $this->input->post('all_employees') === '1' ? 1 : 0,
                 'employee_ids' => array_values(array_unique(array_map('intval', (array) $this->input->post('employee_ids')))),
             );
+            if ($values['leave_type'] === 'annual') {
+                $values['name'] = 'إجازة';
+                $values['color'] = '#000000';
+            }
             $data['values'] = $values;
             $valid_ids = array_map('intval', array_column($data['employees'], 'user_id'));
             $valid_date = function ($value) {
@@ -112,7 +118,7 @@ class Employees_leaves extends MY_Controller
                     $this->session->set_userdata('leave_capacity_confirmation', array(
                         'token' => $data['confirmation_token'], 'fingerprint' => $fingerprint,
                     ));
-                    $data['employee_limit'] = $this->Leaves->get_month_limit($month, count($data['employees']));
+                    $data['employee_limit'] = $this->Leaves->get_month_limit($month, $employee_count);
                     $this->load->view('view_admin_employees_leaves', $data);
                     return;
                 }
@@ -128,6 +134,65 @@ class Employees_leaves extends MY_Controller
             }
         }
         $this->load->view('view_admin_employees_leaves', $data);
+    }
+
+    public function report()
+    {
+        $this->check_permission('employees_leaves.view');
+        $year = $this->input->get('year');
+        if ($year === null) $year = date('Y');
+        $year = is_scalar($year) ? filter_var($year, FILTER_VALIDATE_INT, array('options' => array('min_range' => 2024, 'max_range' => 9999))) : false;
+        if ($year === false || $year === null) {
+            show_error('اختر سنة صحيحة للتقرير.', 400);
+            return;
+        }
+        $this->load->model('Model_settings', 'Settings');
+        require_once dirname(__DIR__, 2) . '/libraries/Annual_leave_report.php';
+        $report = new Annual_leave_report();
+        $allowance = $this->Settings->annual_leave_days();
+        $rows = $report->build($year, $allowance, $this->Model_admin->getemployees(), $this->Leaves->get_all(), date('Y-m-d'));
+        if ($this->input->get('download') === '1') {
+            $book = $report->workbook($year, $rows);
+            if (ob_get_length()) ob_end_clean();
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="annual_leave_report_' . $year . '.xlsx"');
+            header('Cache-Control: private, no-store');
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
+            $book->disconnectWorksheets();
+            return;
+        }
+        $this->load->model('Model_notifications', 'Notifications');
+        $filter = array('user_id' => $this->session->userdata('user_id'));
+        $this->load->view('view_admin_annual_leave_report', array(
+            'page_title' => 'تقرير الإجازات السنوية', 'year' => $year, 'rows' => $rows, 'allowance' => $allowance,
+            'notifications' => array_reverse($this->Notifications->get_notifications($filter)),
+            'notifications_count' => $this->Notifications->get_notifications_length(array_merge($filter, array('status' => 'unread'))),
+        ));
+    }
+
+    public function export()
+    {
+        $this->check_permission('employees_leaves.view');
+        require_once dirname(__DIR__, 2) . '/libraries/Timetable_period.php';
+        require_once dirname(__DIR__, 2) . '/libraries/Leave_calendar.php';
+        require_once dirname(__DIR__, 2) . '/libraries/Leave_calendar_export.php';
+        $period = new Timetable_period();
+        $month = (string) $this->input->get('month');
+        if (!preg_match('/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/D', $month) || $month < '2024-01' || $month > $period->latest_month()) {
+            show_error('اختر شهرًا متاحًا لتصدير الإجازات.', 400);
+            return;
+        }
+        $all_months = $this->input->get('all_months') === '1';
+        $exporter = new Leave_calendar_export();
+        $workbook = $exporter->build($month, $all_months, $this->Model_admin->getemployees(), $this->Leaves->get_all(), $this->Leaves->get_month_limits());
+        $filename = 'employee_leaves_' . ($all_months ? substr($month, 0, 4) : $month) . '.xlsx';
+        if (ob_get_length()) ob_end_clean();
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Cache-Control: private, no-store');
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($workbook);
+        $writer->save('php://output');
+        $workbook->disconnectWorksheets();
     }
 
     public function data()

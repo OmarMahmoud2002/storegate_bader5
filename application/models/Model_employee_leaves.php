@@ -98,7 +98,14 @@ class Model_employee_leaves extends CI_Model
         return $this->db->trans_commit();
     }
 
-    // Count distinct employees per month, including the proposed leave, never leave records.
+    public function regular_employee_count($employees)
+    {
+        return count(array_filter($employees, function ($employee) {
+            return ($employee['employee_type'] ?? 'employee') !== 'consultant';
+        }));
+    }
+
+    // Count distinct people per month, with a separate fixed allowance for consultants.
     public function capacity_warnings($values, $employees, $leaves)
     {
         $warnings = array();
@@ -112,15 +119,20 @@ class Model_employee_leaves extends CI_Model
             $start = $first->format('Y-m-d');
             $end = $first->format('Y-m-t');
             $ids = array();
+            $consultant_ids = array();
             foreach ($leaves as $leave) {
                 if ($leave['start_date'] > $end || $leave['end_date'] < $start) continue;
                 foreach ($employees as $employee) {
                     $id = (int) $employee['user_id'];
-                    if ($leave['all_employees'] || in_array($id, $leave['employee_ids'], true)) $ids[$id] = true;
+                    if ($leave['all_employees'] || in_array($id, $leave['employee_ids'], true)) {
+                        if (($employee['employee_type'] ?? 'employee') === 'consultant') $consultant_ids[$id] = true;
+                        else $ids[$id] = true;
+                    }
                 }
             }
-            $limit = $this->get_month_limit($month, count($employees));
+            $limit = $this->get_month_limit($month, $this->regular_employee_count($employees));
             if (count($ids) > $limit) $warnings[] = array('month' => $month, 'count' => count($ids), 'limit' => $limit);
+            if (count($consultant_ids) > 1) $warnings[] = array('month' => $month, 'count' => count($consultant_ids), 'limit' => 1, 'group' => 'consultant');
             $first->modify('+1 month');
         }
         return $warnings;

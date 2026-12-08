@@ -10,6 +10,10 @@ class Home extends MY_Controller {
 
 	public function index()
 	{
-		$this->load->view('view_home');
+		$this->load->model('Model_settings', 'Settings');
+		$settings = $this->Settings->get_fields(array('field' => 'Website_name'));
+		$this->load->view('view_home', array(
+			'page_title' => trim($settings['Website_name'] ?? ''),
+		));
 	}
 }

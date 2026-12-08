@@ -85,4 +85,22 @@ body.modal-open:has(> .leaves-modal.show) > .modal-backdrop{z-index:110010}
 .leaves-month-limit-row{display:grid;grid-template-columns:minmax(0,1fr) 140px;align-items:center;gap:16px;padding:9px 0;border-bottom:1px solid var(--leave-border)}
 .leaves-month-limit-row:last-child{border-bottom:0}
 .leaves-month-limit-row label{margin:0}
+.leaves-toolbar-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.leaves-toolbar-actions .leaves-excel-download{position:relative;width:46px;height:46px;min-width:46px;padding:0;flex:0 0 46px;border:1px solid #c6e4d3;border-radius:13px;background:linear-gradient(145deg,#f3fbf6,#e3f3e9);color:#217346;font-size:25px;box-shadow:0 3px 8px #21734612;transition:background .2s,border-color .2s,box-shadow .2s,transform .2s}
+.leaves-excel-download>i{line-height:1}
+.leaves-excel-download .leaves-excel-badge{position:absolute;bottom:5px;right:5px;display:grid;place-items:center;width:17px;height:17px;border:2px solid #fff;border-radius:50%;background:#217346;color:#fff;font-size:10px;line-height:1}
+.leaves-toolbar-actions .leaves-excel-download:hover{background:linear-gradient(145deg,#e8f7ee,#d5eddf);border-color:#86bda0;color:#185b37;box-shadow:0 5px 12px #21734624;transform:translateY(-1px)}
+.leaves-toolbar-actions .leaves-excel-download:focus-visible{outline:3px solid #8ac9a6;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.leaves-toolbar-actions .leaves-excel-download{transition:none}.leaves-toolbar-actions .leaves-excel-download:hover{transform:none}}
+.leaves-toolbar-actions .leaves-view-toggle{flex:0 0 auto;padding:10px 14px;gap:8px}
+.leaves-layout>.leaves-records+.leaves-records{margin-top:24px}
+@media(max-width:600px){.leaves-toolbar-actions{width:100%}.leaves-toolbar-actions>a{flex:1}.leaves-toolbar-actions>button{width:100%}}
 .leaves-page .leaves-month-limit-row input{margin:0;min-height:38px;padding:6px 10px}
+.leaves-employee-picker{margin:20px 0}
+.leaves-employee-picker .select2-container .select2-selection--single{height:46px;border:1px solid #ccd3e1;border-radius:10px;background:#fcfcff}
+.leaves-employee-picker .select2-container .select2-selection__rendered{line-height:44px;padding-inline:12px 30px;color:var(--leave-text)}
+.leaves-employee-picker .select2-container .select2-selection__arrow{height:44px}
+#leave-modal .select2-dropdown{border-color:#ccd3e1;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px #26324b18}
+#leave-modal .select2-search__field{margin:0;min-height:40px}
+#leave-modal .select2-results__option{padding:10px 12px;text-align:right}
+#leave-modal .select2-results__option--highlighted[aria-selected],#leave-modal .select2-results__option--highlighted.select2-results__option--selectable{background:linear-gradient(120deg,#667eea,#764ba2);color:#fff}
